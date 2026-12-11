@@ -22,14 +22,15 @@ An end-to-end system that tells whether an **image or video is real or AI-genera
 1. [Features](#features)
 2. [Project structure](#project-structure)
 3. [Quick start: running in 5 minutes](#quick-start-running-in-5-minutes)
-4. [Train on a real dataset](#train-on-a-real-dataset)
-5. [Training on a free GPU (Google Colab)](#training-on-a-free-gpu-google-colab)
-6. [Evaluate](#evaluate)
-7. [Use the detector](#use-the-detector) (CLI, web app, API, Chrome extension)
-8. [The three models](#the-three-models)
-9. [Tests](#tests) · [Docker](#docker) · [Put this on GitHub](#put-this-on-github) · [Working as a team](#working-as-a-team)
-10. [Troubleshooting](#troubleshooting)
-11. [Limitations & ethics](#limitations--ethics)
+4. [Use a pretrained detector (no training)](#use-a-pretrained-detector-no-training)
+5. [Train on a real dataset](#train-on-a-real-dataset)
+6. [Training on a free GPU (Google Colab)](#training-on-a-free-gpu-google-colab)
+7. [Evaluate](#evaluate)
+8. [Use the detector](#use-the-detector) (CLI, web app, API, Chrome extension)
+9. [The three models](#the-three-models)
+10. [Tests](#tests) · [Docker](#docker) · [Put this on GitHub](#put-this-on-github) · [Working as a team](#working-as-a-team)
+11. [Troubleshooting](#troubleshooting)
+12. [Limitations & ethics](#limitations--ethics)
 
 More docs: [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md) (timeline, experiments, report outline, viva questions) · [`docs/DATASETS.md`](docs/DATASETS.md) · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
@@ -60,6 +61,7 @@ deepfake-detector/
 │   ├── train.py              #   training loop (early stopping, best-checkpoint, curves)
 │   ├── evaluate.py           #   metrics, ROC, confusion matrix, robustness study
 │   ├── predict.py            #   Predictor class + CLI for images / folders / videos
+│   ├── pretrained.py         #   ready-made Smaug detector (--backend pretrained)
 │   ├── gradcam.py            #   Grad-CAM explanations
 │   ├── faces.py              #   optional face cropping (OpenCV)
 │   ├── metrics.py, checkpoint.py, utils.py
@@ -72,12 +74,13 @@ deepfake-detector/
 │   ├── download_dataset.py   # CIFAKE / 140k faces from Kaggle
 │   ├── prepare_dataset.py    # split your own images into train/val/test
 │   └── extract_frames.py     # video datasets → face-crop images
-├── tests/                    # pytest suite (14 tests)
+├── tests/                    # pytest suite (20 tests)
 ├── docs/                     # project guide, datasets, architecture, screenshots
 ├── models/                   # trained checkpoint goes here (not committed to Git)
 ├── data/ runs/ outputs/      # datasets, training runs, evaluation results (not committed)
 ├── quickstart.sh / .bat      # one-command demo
-├── requirements.txt, requirements-dev.txt
+├── start_pretrained.sh / .bat # web app with the pretrained detector
+├── requirements.txt, requirements-dev.txt, requirements-pretrained.txt
 └── Dockerfile, docker-compose.yml
 ```
 
@@ -151,6 +154,30 @@ python -m uvicorn api.main:app --reload --port 8000
 Open **http://127.0.0.1:8000** and drop in an image. The API docs are at **http://127.0.0.1:8000/docs**.
 
 ✅ If all of that works, your setup is correct. Now train on real data 👇
+
+---
+
+## Use a pretrained detector (no training)
+
+The demo model only knows the synthetic demo data, so it calls almost every real-world AI image "real". Even a model trained on CIFAKE (32 px, older Stable Diffusion) struggles with today's generators. To check real images right away, use the **pretrained backend**: [abacusai/Smaug-AI-Image-Detector](https://huggingface.co/abacusai/Smaug-AI-Image-Detector) (Apache-2.0), an open-source detector trained on current generators such as GPT Image, Nano Banana, Midjourney 7 and FLUX.2. It scores up to three 528 px crops at native resolution and runs on a GPU, Apple Silicon or a plain CPU (about 1 GB).
+
+```bash
+# Windows: double-click start_pretrained.bat   |   macOS / Linux: bash start_pretrained.sh
+# (installs the extra packages, then starts the web app with the pretrained detector)
+
+# Or by hand, with the venv active:
+pip install -r requirements-pretrained.txt
+python -m deepfake_detector.predict photo.jpg --backend pretrained          # add --fast for 1 crop
+python -m deepfake_detector.evaluate --data-dir data/custom --backend pretrained --robustness
+
+# Web app / API / Chrome extension:
+set DFD_BACKEND=pretrained && python -m uvicorn api.main:app --port 8000      # Windows (Command Prompt)
+DFD_BACKEND=pretrained python -m uvicorn api.main:app --port 8000             # macOS / Linux
+```
+
+The first run downloads the weights (~1 GB) from Hugging Face and caches them. The model's code is pinned to a fixed commit in `deepfake_detector/pretrained.py`. Grad-CAM heatmaps are only available for models you train yourself; the spectrum view works with both.
+
+**For the report:** run `evaluate` with `--backend pretrained` and with your own checkpoint on the same test set (ideally your own photos plus images from recent generators, see `docs/DATASETS.md` section 2) and compare them. The pretrained model's accuracy figures come from its publisher; measure it on your own data before quoting numbers.
 
 ---
 
@@ -330,7 +357,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The 14 tests cover data loading, all three models, metrics, training, evaluation, image and video prediction, Grad-CAM, and every API endpoint. Run them before every push.
+The 20 tests cover data loading, all three models, metrics, training, evaluation, image and video prediction, Grad-CAM, the pretrained backend (with a stand-in model, so no download is needed), and every API endpoint. Run them before every push.
 
 ---
 
@@ -395,6 +422,9 @@ Who-does-what suggestions and a week-by-week plan are in [`docs/PROJECT_GUIDE.md
 | `CUDA out of memory` | Lower `--batch-size` (16 or 8) or `--img-size` |
 | Training very slow | Use `--img-size 128`, `--limit-train 10000`, or train on Colab |
 | Windows: `DataLoader` worker errors | Add `--num-workers 0` |
+| Pretrained backend: `needs extra packages` | `pip install -r requirements-pretrained.txt` |
+| Pretrained backend: download fails | Needs internet access to huggingface.co the first time; afterwards it runs from the cache |
+| Every real-world AI image comes out "REAL" | You're using the demo model. Train on real data, or use the pretrained backend |
 | PowerShell won't activate the venv | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, or use Command Prompt |
 | Video: "Could not open video" | Re-encode to MP4 (H.264), e.g. `ffmpeg -i in.mov out.mp4` |
 | Extension says "API offline" | Start the server; check the API URL in the extension's Settings |

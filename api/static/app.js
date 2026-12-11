@@ -6,6 +6,7 @@ const MODEL_NAMES = {
   simple_cnn: "Simple CNN",
   efficientnet_b0: "EfficientNet-B0",
   freq_fusion: "Frequency fusion",
+  smaug_pretrained: "Smaug (pretrained)",
 };
 const VERDICT = {
   REAL: { text: "Likely real", tone: "real" },
