@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="" />
+    <div>
+      <h1>Deepfake Detector</h1>
+      <div id="status" class="status"><span class="dot"></span><span id="status-text">Checking API…</span></div>
+    </div>
+  </header>
+
+  <p class="hint">Right-click any image on a web page and choose <b>“Check image for deepfake”</b>, or upload one below.</p>
+
+  <label class="upload">
+    <input type="file" id="file" accept="image/*" hidden />
+    <span>Upload an image</span>
+  </label>
+
+  <section id="result" class="result" hidden>
+    <div class="row">
+      <span id="label" class="label">—</span>
+      <span id="prob" class="prob"></span>
+    </div>
+    <div id="source" class="source"></div>
+  </section>
+
+  <details>
+    <summary>Settings</summary>
+    <label class="field">API URL
+      <input id="api-url" type="url" placeholder="http://127.0.0.1:8000" />
+    </label>
+    <button id="save">Save</button>
+    <span id="saved" class="saved" hidden>Saved</span>
+  </details>
+
+  <script src="popup.js"></script>
+</body>
+</html>

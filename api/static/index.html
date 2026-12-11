@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Deepfake Detector</title>
+  <link rel="icon" href="/static/favicon.png" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/static/favicon.png" alt="" class="logo" />
+      <div>
+        <h1>Deepfake Detector</h1>
+        <p class="tagline">Check whether an image or video is AI-generated or manipulated</p>
+      </div>
+    </div>
+    <div id="status" class="status status--loading" title="Model status">
+      <span class="dot"></span><span id="status-text">Connecting…</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <div class="tabs" role="tablist">
+        <button class="tab is-active" data-mode="image" role="tab" aria-selected="true">Image</button>
+        <button class="tab" data-mode="video" role="tab" aria-selected="false">Video</button>
+      </div>
+
+      <label id="dropzone" class="dropzone" tabindex="0">
+        <input id="file" type="file" accept="image/*" hidden />
+        <div id="drop-empty" class="drop-empty">
+          <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M19 13v6H5v-6H3v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6h-2Zm-6-9.6V16h-2V3.4L7.4 7 6 5.6 12 0l6 5.6L16.6 7 13 3.4Z"/></svg>
+          <p><strong>Drop a file here</strong> or click to browse</p>
+          <p id="drop-hint" class="muted">JPG, PNG, WEBP · up to 15 MB</p>
+        </div>
+        <img id="preview-img" class="preview" alt="Selected image preview" hidden />
+        <video id="preview-video" class="preview" controls muted hidden></video>
+      </label>
+
+      <div class="options">
+        <label id="opt-gradcam" class="check">
+          <input type="checkbox" id="gradcam" checked />
+          <span>Show Grad-CAM heatmap (which regions influenced the decision)</span>
+        </label>
+        <label id="opt-frames" class="range" hidden>
+          <span>Frames to analyse: <strong id="frames-val">16</strong></span>
+          <input type="range" id="frames" min="4" max="48" step="4" value="16" />
+        </label>
+      </div>
+
+      <div class="actions">
+        <button id="analyze" class="btn btn--primary" disabled>Analyse</button>
+        <button id="reset" class="btn btn--ghost" hidden>Clear</button>
+      </div>
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section id="result" class="panel result" hidden aria-live="polite">
+      <div class="verdict-row">
+        <span id="verdict" class="verdict">—</span>
+        <div class="verdict-meta">
+          <div class="big"><span id="prob">0</span>% <small>probability fake</small></div>
+          <div class="muted">Confidence <strong id="confidence">—</strong> · threshold <span id="threshold">—</span></div>
+        </div>
+      </div>
+
+      <div class="meter" aria-hidden="true">
+        <div id="meter-fill" class="meter-fill"></div>
+        <div id="meter-thr" class="meter-thr"></div>
+      </div>
+      <div class="meter-labels"><span>Real</span><span>Fake</span></div>
+
+      <div id="gradcam-block" class="compare" hidden>
+        <figure><img id="cmp-original" alt="Original" /><figcaption>Original</figcaption></figure>
+        <figure><img id="cmp-gradcam" alt="Grad-CAM heatmap" /><figcaption>Grad-CAM (red = most influential)</figcaption></figure>
+      </div>
+
+      <div id="video-block" hidden>
+        <h3>Per-frame probability of being fake</h3>
+        <svg id="frame-chart" class="chart" viewBox="0 0 600 180" role="img" aria-label="Per-frame fake probability"></svg>
+        <p class="muted" id="video-summary"></p>
+      </div>
+
+      <details class="raw">
+        <summary>Raw API response</summary>
+        <pre id="raw"></pre>
+      </details>
+    </section>
+  </main>
+
+  <footer class="footer">
+    Results are statistical estimates, not proof. Always verify important content through other sources.
+    · <a href="/docs" target="_blank" rel="noopener">API docs</a>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

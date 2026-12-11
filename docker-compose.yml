@@ -1,0 +1,11 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./models:/app/models   # put your trained deepfake_detector.pt here
+    environment:
+      - DFD_MODEL=models/deepfake_detector.pt
+      - DFD_FACE_CROP=0
+    restart: unless-stopped

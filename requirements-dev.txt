@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8.0
+httpx>=0.27      # needed by FastAPI's TestClient
+kaggle>=1.6      # only for scripts/download_dataset.py

@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# Data and training outputs (too big for Git; share via Google Drive)
+data/*
+!data/.gitkeep
+runs/*
+!runs/.gitkeep
+outputs/*
+!outputs/.gitkeep
+models/*.pt
+models/*.pth
+
+# Secrets
+kaggle.json
+.env
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
