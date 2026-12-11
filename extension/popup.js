@@ -1,6 +1,6 @@
 const DEFAULT_API = "http://127.0.0.1:8000";
 const $ = (id) => document.getElementById(id);
-const MODEL_NAMES = { simple_cnn: "Simple CNN", efficientnet_b0: "EfficientNet-B0", freq_fusion: "Frequency fusion" };
+const MODEL_NAMES = { simple_cnn: "Simple CNN", efficientnet_b0: "EfficientNet-B0", freq_fusion: "Frequency fusion", smaug_pretrained: "Smaug (pretrained)" };
 const VERDICT = {
   REAL: ["Likely real", "real"],
   FAKE: ["Likely AI-generated", "fake"],

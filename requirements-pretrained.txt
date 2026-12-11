@@ -1,0 +1,4 @@
+# Extra packages for the ready-made detector (--backend pretrained / DFD_BACKEND=pretrained).
+# Install after requirements.txt:   pip install -r requirements-pretrained.txt
+sentence-transformers[image]>=6.3
+huggingface_hub>=0.24

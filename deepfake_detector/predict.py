@@ -6,6 +6,7 @@ Examples
     python -m deepfake_detector.predict path/to/folder --gradcam-dir outputs/gradcam
     python -m deepfake_detector.predict clip.mp4 --frames 24 --face-crop
     python -m deepfake_detector.predict photo.jpg --json
+    python -m deepfake_detector.predict photo.jpg --backend pretrained   # no training needed
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ MIN_CONFIDENCE = 0.60  # below this confidence the verdict is reported as UNCERT
 
 class Predictor:
     """Loads a checkpoint once, then classifies any number of images / videos."""
+
+    supports_gradcam = True
 
     def __init__(self, checkpoint: str | Path = DEFAULT_CHECKPOINT, device: str = "auto",
                  face_crop: bool = False):
@@ -196,15 +199,25 @@ def _collect(inputs: list[str]) -> list[Path]:
 def main(argv: Optional[list[str]] = None) -> list[dict]:
     ap = argparse.ArgumentParser(description="Detect deepfake / AI-generated images and videos")
     ap.add_argument("inputs", nargs="+", help="Image/video files or folders")
+    ap.add_argument("--backend", default="checkpoint", choices=["checkpoint", "pretrained"],
+                    help="'checkpoint': a model you trained (--checkpoint). 'pretrained': the "
+                         "ready-made Smaug detector (pip install -r requirements-pretrained.txt)")
     ap.add_argument("--checkpoint", default=DEFAULT_CHECKPOINT)
     ap.add_argument("--device", default="auto")
     ap.add_argument("--face-crop", action="store_true", help="Crop to the largest face first")
+    ap.add_argument("--fast", action="store_true", help="Pretrained backend: score 1 crop instead of 3")
     ap.add_argument("--frames", type=int, default=16, help="Frames to sample per video")
     ap.add_argument("--gradcam-dir", default=None, help="Save Grad-CAM heatmaps for images here")
     ap.add_argument("--json", action="store_true", help="Print results as JSON")
     args = ap.parse_args(argv)
 
-    predictor = Predictor(args.checkpoint, args.device, args.face_crop)
+    from .pretrained import load_predictor
+
+    predictor = load_predictor(args.backend, args.checkpoint, args.device, args.face_crop,
+                               crops=1 if args.fast else 3)
+    if args.gradcam_dir and not predictor.supports_gradcam:
+        print("[note] Grad-CAM isn't available for the pretrained backend; skipping --gradcam-dir")
+        args.gradcam_dir = None
     gradcam_dir = Path(args.gradcam_dir) if args.gradcam_dir else None
     if gradcam_dir:
         gradcam_dir.mkdir(parents=True, exist_ok=True)

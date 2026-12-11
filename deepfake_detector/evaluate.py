@@ -6,8 +6,9 @@ Outputs (in --out-dir):
     roc_curve.png
     robustness.json/.png    (with --robustness) accuracy & AUC under JPEG, blur, resize, noise
 
-Example:
+Examples:
     python -m deepfake_detector.evaluate --data-dir data/cifake --robustness
+    python -m deepfake_detector.evaluate --data-dir data/custom --backend pretrained
 """
 
 from __future__ import annotations
@@ -126,6 +127,8 @@ def _robustness_plot(rows: dict, out_dir: Path):
 def main(argv=None) -> dict:
     ap = argparse.ArgumentParser(description="Evaluate a deepfake detector")
     ap.add_argument("--data-dir", required=True)
+    ap.add_argument("--backend", default="checkpoint", choices=["checkpoint", "pretrained"],
+                    help="'pretrained' evaluates the ready-made Smaug detector instead of a checkpoint")
     ap.add_argument("--checkpoint", default=DEFAULT_CHECKPOINT)
     ap.add_argument("--split", default="test")
     ap.add_argument("--batch-size", type=int, default=64)
@@ -136,17 +139,34 @@ def main(argv=None) -> dict:
     ap.add_argument("--robustness", action="store_true", help="Also test under perturbations")
     args = ap.parse_args(argv)
 
-    device = get_device(args.device)
-    model, ckpt = load_checkpoint(args.checkpoint, device)
+    if args.backend == "pretrained":
+        from .pretrained import PretrainedPredictor
+
+        pretrained = PretrainedPredictor(device=args.device)
+        ckpt = pretrained.ckpt
+
+        def run(pre_transform=None):
+            ds_ = make_dataset(args.data_dir, args.split, ckpt["img_size"], limit=args.limit)
+            paths = [path for path, _ in ds_.samples]
+            return np.array(ds_.labels, dtype=np.float32), pretrained.predict_paths(paths, pre_transform)
+    else:
+        device = get_device(args.device)
+        model, ckpt = load_checkpoint(args.checkpoint, device)
+
+        def run(pre_transform=None):
+            ds_ = make_dataset(args.data_dir, args.split, ckpt["img_size"], limit=args.limit,
+                               pre_transform=pre_transform)
+            return predict_loader(model, make_loader(ds_, args.batch_size, False, args.num_workers), device)
+
     thr = float(ckpt.get("threshold", 0.5))
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     title = f"{ckpt['model_name']} on {Path(args.data_dir).name}/{args.split}"
 
-    ds = make_dataset(args.data_dir, args.split, ckpt["img_size"], limit=args.limit)
-    y, p = predict_loader(model, make_loader(ds, args.batch_size, False, args.num_workers), device)
+    y, p = run()
     m = compute_metrics(y, p, thr)
-    m.update({"model": ckpt["model_name"], "checkpoint": str(args.checkpoint), "split": args.split})
+    source = args.checkpoint if args.backend == "checkpoint" else "pretrained"
+    m.update({"model": ckpt["model_name"], "checkpoint": str(source), "split": args.split})
     (out_dir / "metrics.json").write_text(json.dumps(m, indent=2))
     _plots(y, p, m, out_dir, title)
 
@@ -160,8 +180,7 @@ def main(argv=None) -> dict:
         for name, fn in PERTURBATIONS.items():
             if fn is None:
                 continue
-            ds_p = make_dataset(args.data_dir, args.split, ckpt["img_size"], limit=args.limit, pre_transform=fn)
-            yp, pp = predict_loader(model, make_loader(ds_p, args.batch_size, False, args.num_workers), device)
+            yp, pp = run(fn)
             mp = compute_metrics(yp, pp, thr)
             rows[name] = {k: mp[k] for k in ("accuracy", "auc", "f1")}
             log.info(f"{name:<12} acc {mp['accuracy']:.4f}  AUC {mp['auc']:.4f}")
