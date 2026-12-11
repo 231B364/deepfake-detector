@@ -44,11 +44,25 @@ def _noise(img: Image.Image, sigma: float = 8.0) -> Image.Image:
     return Image.fromarray(arr)
 
 
+# Named module-level functions (not lambdas) so they can be pickled and sent to
+# DataLoader worker processes on Windows / Python 3.14+, which use "spawn"/"forkserver".
+def _jpeg_q75(img: Image.Image) -> Image.Image:
+    return jpeg_compress(img, 75)
+
+
+def _jpeg_q50(img: Image.Image) -> Image.Image:
+    return jpeg_compress(img, 50)
+
+
+def _blur_r1(img: Image.Image) -> Image.Image:
+    return img.filter(ImageFilter.GaussianBlur(1.0))
+
+
 PERTURBATIONS = {
     "clean": None,
-    "jpeg_q75": lambda im: jpeg_compress(im, 75),
-    "jpeg_q50": lambda im: jpeg_compress(im, 50),
-    "blur_r1": lambda im: im.filter(ImageFilter.GaussianBlur(1.0)),
+    "jpeg_q75": _jpeg_q75,
+    "jpeg_q50": _jpeg_q50,
+    "blur_r1": _blur_r1,
     "resize_0.5x": _downscale,
     "noise_s8": _noise,
 }
