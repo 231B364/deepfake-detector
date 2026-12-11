@@ -4,11 +4,17 @@ An end-to-end system that tells whether an **image or video is real or AI-genera
 
 > B.Tech CSE 8th-semester major project. The core idea is a **spatial + frequency fusion** model: a pretrained EfficientNet looks at the pixels, while a second branch looks at the image's Fourier spectrum, where image generators leave tell-tale upsampling artifacts.
 
-| Web app: image + Grad-CAM | Web app: video, frame by frame | Chrome extension |
-|---|---|---|
-| ![web image](docs/images/web-image.png) | ![web video](docs/images/web-video.png) | ![extension](docs/images/extension-popup.png) |
+![Web app showing a verdict](docs/images/web-image.png)
 
-*(These screenshots come from the built-in demo model, which is trained on synthetic data.)*
+| Frequency view (what the model's frequency branch reads) | Video, frame by frame |
+|---|---|
+| ![frequency view](docs/images/web-frequency.png) | ![video](docs/images/web-video.png) |
+
+| Chrome extension popup | Result card on any web page |
+|---|---|
+| ![extension popup](docs/images/extension-popup.png) | ![extension card](docs/images/extension-card.png) |
+
+*(These screenshots come from the built-in demo model, which is trained on synthetic data. The web app and extension use a dark theme with the Archivo typeface, bundled so they work offline.)*
 
 ---
 
@@ -33,7 +39,7 @@ More docs: [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md) (timeline, experimen
 
 - **Three models:** CNN baseline → fine-tuned EfficientNet-B0 → **proposed frequency-fusion model**
 - **Images and videos.** Videos are sampled frame by frame, with a per-frame chart.
-- **Explainable:** Grad-CAM heatmaps show which regions drove the decision.
+- **Explainable:** switch between the original, a Grad-CAM **heatmap** of the regions that drove the decision, and the image's **frequency spectrum**, where generator artifacts show up as bright dots or grids.
 - **Honest output:** probability, confidence, and an **UNCERTAIN** verdict instead of a forced guess
 - **Robustness tests** against JPEG compression, blur, resizing and noise (one flag)
 - **Report-ready outputs:** metrics JSON, confusion matrix, ROC curve, training curves, robustness chart
@@ -258,7 +264,7 @@ UNCERTAIN  P(fake)=0.533  confidence=54%  edited.png
 ```bash
 python -m uvicorn api.main:app --reload --port 8000
 ```
-Open http://127.0.0.1:8000. You can drag and drop, browse for a file, or **paste an image (Ctrl+V)**. Switch to the *Video* tab for videos. The status pill in the top right shows which model is loaded.
+Open http://127.0.0.1:8000. Drop in an image or video, browse for one, or **paste an image (Ctrl+V)**. It works out whether the file is an image or a video by itself. For images, switch between **Original**, **Heatmap** and **Frequency** under the picture. For videos, select any frame in the strip to jump to it. The top right shows which model is loaded.
 
 Settings (environment variables):
 
@@ -281,8 +287,9 @@ After retraining, either restart the server or call `POST /api/reload`.
 
 ```bash
 curl http://127.0.0.1:8000/api/health
-curl -F "file=@photo.jpg" "http://127.0.0.1:8000/api/predict/image?gradcam=false"
-curl -F "file=@clip.mp4"  "http://127.0.0.1:8000/api/predict/video?num_frames=16"
+curl -F "file=@photo.jpg" "http://127.0.0.1:8000/api/predict/image"
+curl -F "file=@photo.jpg" "http://127.0.0.1:8000/api/predict/image?gradcam=true&spectrum=true"
+curl -F "file=@clip.mp4"  "http://127.0.0.1:8000/api/predict/video?num_frames=16&thumbnails=true"
 ```
 
 ```json
@@ -297,7 +304,7 @@ The full reference is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#api-refer
 1. Start the API server (step 2 above).
 2. Open `chrome://extensions` and switch on **Developer mode** (top right).
 3. Click **Load unpacked** and select the `extension/` folder.
-4. Right-click any image on any website → **"Check image for deepfake / AI generation"**. A result card appears on the page.
+4. Right-click any image on any website → **"Check image for AI generation"**. A result card appears on the page.
 5. Click the extension icon to upload an image, see the last result, or change the API URL (for example, if you deploy the API online).
 
 See [`extension/README.md`](extension/README.md) for details.

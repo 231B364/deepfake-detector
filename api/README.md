@@ -20,8 +20,8 @@ To make it reachable from other devices on your Wi-Fi (e.g. a phone during the d
 | Method | Path | Input | Output |
 |---|---|---|---|
 | GET | `/api/health` | — | `model_loaded`, model name, validation metrics |
-| POST | `/api/predict/image` | multipart `file`; `?gradcam=true` | `label` (REAL/FAKE/UNCERTAIN), `prob_fake`, `confidence`, `threshold`, `gradcam` (data URL) |
-| POST | `/api/predict/video` | multipart `file`; `?num_frames=16` (1–64) | the same, plus `frames[]`, `fake_frame_ratio`, `max_prob_fake` |
+| POST | `/api/predict/image` | multipart `file`; `?gradcam=true`, `?spectrum=true` | `label` (REAL/FAKE/UNCERTAIN), `prob_fake`, `confidence`, `threshold`, `gradcam` and `spectrum` (data URLs) |
+| POST | `/api/predict/video` | multipart `file`; `?num_frames=16` (1–64), `?thumbnails=true` | the same, plus `frames[]` (optional `thumbnail`), `fps`, `fake_frame_ratio`, `max_prob_fake` |
 | POST | `/api/reload` | — | Reloads the checkpoint from disk |
 
 ```bash
@@ -46,4 +46,4 @@ Limits: images up to 15 MB, videos up to 150 MB. Errors: `400` unreadable file, 
 
 ## Web app
 
-Plain HTML/CSS/JS in `static/`, with no build step and no npm. Edit the files and refresh the browser. It supports drag and drop, paste (Ctrl+V), image and video tabs, a Grad-CAM side-by-side view, a per-frame chart for videos, and dark mode.
+Plain HTML/CSS/JS in `static/`, with no build step and no npm. Edit the files and refresh the browser. Dark theme, Archivo typeface (bundled in `static/fonts/`, SIL Open Font License). It supports drag and drop, paste (Ctrl+V), automatic image/video detection, Original / Heatmap / Frequency views for images, and a clickable frame strip for videos. Colour is used only for meaning: green for real, rose for AI-generated, amber for can't tell.

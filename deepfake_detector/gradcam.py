@@ -46,11 +46,33 @@ class GradCAM:
         return cam.cpu().numpy(), float(torch.sigmoid(logit.detach()).item())
 
 
-def overlay_heatmap(img: Image.Image, heatmap: np.ndarray, alpha: float = 0.45) -> Image.Image:
-    """Blend a [0,1] heatmap (any size) over a PIL image."""
-    rgb = np.asarray(img.convert("RGB"))
+def overlay_heatmap(img: Image.Image, heatmap: np.ndarray) -> Image.Image:
+    """Show where the model looked: cold regions are dimmed and desaturated,
+    hot regions keep their colour and get a warm rose-to-amber glow."""
+    rgb = np.asarray(img.convert("RGB")).astype(np.float32)
     h, w = rgb.shape[:2]
-    hm = cv2.resize((heatmap * 255).astype(np.uint8), (w, h), interpolation=cv2.INTER_LINEAR)
-    color = cv2.cvtColor(cv2.applyColorMap(hm, cv2.COLORMAP_JET), cv2.COLOR_BGR2RGB)
-    blended = cv2.addWeighted(rgb, 1 - alpha, color, alpha, 0)
-    return Image.fromarray(blended)
+    hm = cv2.resize(heatmap.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
+    hm = np.clip(hm, 0, 1)[..., None]
+    gray = rgb.mean(axis=2, keepdims=True).repeat(3, axis=2)
+    dimmed = gray * 0.35 + 8
+    rose = np.array([255, 122, 147], np.float32)   # matches the UI's "AI-generated" colour
+    amber = np.array([239, 193, 90], np.float32)
+    glow = rose * (1 - hm) + amber * hm
+    lit = rgb * 0.55 + glow * 0.45
+    out = dimmed * (1 - hm) + lit * hm
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+def spectrum_image(img: Image.Image, size: int = 256) -> Image.Image:
+    """Log-magnitude Fourier spectrum: the same signal the freq_fusion model's
+    frequency branch reads. Periodic generator artifacts appear as bright dots or
+    a grid away from the centre."""
+    gray = np.asarray(img.convert("L").resize((size, size), Image.BICUBIC), dtype=np.float32)
+    spec = np.fft.fftshift(np.fft.fft2(gray - gray.mean()))
+    mag = np.log1p(np.abs(spec))
+    lo, hi = np.percentile(mag, 1), np.percentile(mag, 99.7)
+    t = np.clip((mag - lo) / (hi - lo + 1e-6), 0, 1) ** 1.4
+    dark = np.array([21, 26, 35], np.float32)      # page background
+    light = np.array([228, 232, 239], np.float32)  # page text
+    out = dark * (1 - t[..., None]) + light * t[..., None]
+    return Image.fromarray(out.astype(np.uint8))

@@ -66,19 +66,21 @@ def test_api(tiny_checkpoint, tiny_dataset, tmp_path, monkeypatch):
     assert client.get("/").status_code == 200
 
     img = _png_bytes(_first_image(tiny_dataset))
-    r = client.post("/api/predict/image?gradcam=true", files={"file": ("x.png", img, "image/png")})
+    r = client.post("/api/predict/image?gradcam=true&spectrum=true", files={"file": ("x.png", img, "image/png")})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["label"] in {"REAL", "FAKE", "UNCERTAIN"}
     assert body["gradcam"].startswith("data:image/png;base64,")
+    assert body["spectrum"].startswith("data:image/png;base64,")
 
     bad = client.post("/api/predict/image", files={"file": ("x.txt", b"not an image", "text/plain")})
     assert bad.status_code == 400
 
     video = _make_video(tiny_dataset, tmp_path / "clip.mp4").read_bytes()
-    r = client.post("/api/predict/video?num_frames=3", files={"file": ("clip.mp4", video, "video/mp4")})
+    r = client.post("/api/predict/video?num_frames=3&thumbnails=true", files={"file": ("clip.mp4", video, "video/mp4")})
     assert r.status_code == 200, r.text
     assert r.json()["frames_analyzed"] == 3
+    assert r.json()["frames"][0]["thumbnail"].startswith("data:image/jpeg;base64,")
 
 
 def test_api_without_model(monkeypatch, tmp_path):

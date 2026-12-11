@@ -1,188 +1,294 @@
-// Front-end for the Deepfake Detector API. Plain JavaScript, no build step.
+// Deepfake Detector web app. Plain JavaScript, no build step.
 const $ = (id) => document.getElementById(id);
-const state = { mode: "image", file: null, objectUrl: null };
 
-const LIMITS = { image: 15, video: 150 };
-const ACCEPT = { image: "image/*", video: "video/*" };
-const HINTS = {
-  image: "JPG, PNG, WEBP · up to 15 MB",
-  video: "MP4, MOV, AVI, MKV, WEBM · up to 150 MB",
+const LIMIT_MB = { image: 15, video: 150 };
+const MODEL_NAMES = {
+  simple_cnn: "Simple CNN",
+  efficientnet_b0: "EfficientNet-B0",
+  freq_fusion: "Frequency fusion",
+};
+const VERDICT = {
+  REAL: { text: "Likely real", tone: "real" },
+  FAKE: { text: "Likely AI-generated", tone: "fake" },  // "AI-generated" is kept on one line
+  UNCERTAIN: { text: "Can't tell", tone: "unsure" },
+};
+const VIEW_NOTES = {
+  original: "",
+  heatmap: "Bright areas influenced the decision most. Dimmed areas mattered little.",
+  spectrum:
+    "The image's frequency spectrum. Camera photos fade smoothly out from the centre; " +
+    "grids or bright dots away from the centre are typical of AI upsampling.",
 };
 
-// ---------------------------------------------------------------- status
+const state = { file: null, kind: null, url: null, fps: null, started: 0 };
+const pct = (p) => `${(p * 100).toFixed(1)}%`;
+const AIGEN = '<span class="nobr">AI-generated</span>';
+const modelName = (m) => MODEL_NAMES[m] || m;
+
+// ------------------------------------------------------------------ status
 async function checkHealth() {
-  const el = $("status"), text = $("status-text");
+  const el = $("status");
+  const text = $("status-text");
   try {
-    const r = await fetch("/api/health");
-    const h = await r.json();
+    const h = await (await fetch("/api/health")).json();
     if (h.model_loaded) {
-      const auc = h.val_metrics && h.val_metrics.auc != null ? ` · val AUC ${(+h.val_metrics.auc).toFixed(2)}` : "";
-      el.className = "status status--ok";
-      text.textContent = `Model: ${h.model}${auc}`;
-      el.title = `Checkpoint trained ${h.trained_at || "?"} · device ${h.device}`;
+      el.dataset.state = "ready";
+      text.textContent = `${modelName(h.model)} ready`;
+      const acc = h.val_metrics && h.val_metrics.accuracy;
+      el.title = acc != null ? `Validation accuracy ${pct(acc)}. Trained ${h.trained_at || "at an unknown time"}.` : "";
     } else {
-      el.className = "status status--warn";
-      text.textContent = "No trained model yet: see README";
-      el.title = h.error || "";
+      el.dataset.state = "missing";
+      text.textContent = "No trained model yet";
+      el.title = "Train a model first. See the README.";
     }
   } catch {
-    el.className = "status status--down";
-    text.textContent = "API offline";
+    el.dataset.state = "offline";
+    text.textContent = "Can't reach the server";
+    el.title = "";
   }
 }
 
-// ---------------------------------------------------------------- mode / file
-function setMode(mode) {
-  state.mode = mode;
-  document.querySelectorAll(".tab").forEach((t) => {
-    const on = t.dataset.mode === mode;
-    t.classList.toggle("is-active", on);
-    t.setAttribute("aria-selected", on);
-  });
-  $("file").accept = ACCEPT[mode];
-  $("drop-hint").textContent = HINTS[mode];
-  $("opt-gradcam").hidden = mode !== "image";
-  $("opt-frames").hidden = mode !== "video";
-  reset();
+// ------------------------------------------------------------------ panels
+function show(panel) {
+  for (const id of ["idle", "working", "result", "problem"]) $(id).hidden = id !== panel;
 }
 
-function setFile(file) {
-  hideError();
+function showProblem(title, text) {
+  $("stage").classList.remove("is-working");
+  $("problem-title").textContent = title;
+  $("problem-text").textContent = text;
+  show("problem");
+}
+
+// ------------------------------------------------------------------ choosing a file
+function openPicker() { $("file").click(); }
+
+function takeFile(file) {
   if (!file) return;
-  const isVideo = file.type.startsWith("video/");
-  const isImage = file.type.startsWith("image/");
-  if ((state.mode === "image" && !isImage) || (state.mode === "video" && !isVideo)) {
-    if (isVideo || isImage) setMode(isVideo ? "video" : "image");
-    else return showError("Unsupported file type.");
+  const kind = file.type.startsWith("video/") ? "video" : file.type.startsWith("image/") ? "image" : null;
+  if (!kind) {
+    showProblem("This file type isn't supported", "Choose a JPG, PNG, WEBP or BMP image, or an MP4, MOV, AVI, MKV or WEBM video.");
+    return;
   }
-  if (file.size > LIMITS[state.mode] * 1024 * 1024) {
-    return showError(`File is too large (max ${LIMITS[state.mode]} MB).`);
+  if (file.size > LIMIT_MB[kind] * 1024 * 1024) {
+    showProblem("This file is too large", `${kind === "image" ? "Images" : "Videos"} can be up to ${LIMIT_MB[kind]} MB. Try a smaller or compressed copy.`);
+    return;
   }
   state.file = file;
-  if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
-  state.objectUrl = URL.createObjectURL(file);
-  $("drop-empty").hidden = true;
-  $("preview-img").hidden = state.mode !== "image";
-  $("preview-video").hidden = state.mode !== "video";
-  if (state.mode === "image") $("preview-img").src = state.objectUrl;
-  else $("preview-video").src = state.objectUrl;
-  $("analyze").disabled = false;
-  $("reset").hidden = false;
-  $("result").hidden = true;
+  state.kind = kind;
+  if (state.url) URL.revokeObjectURL(state.url);
+  state.url = URL.createObjectURL(file);
+
+  $("empty").hidden = true;
+  $("specimen").hidden = false;
+  $("views").hidden = true;
+  $("view-note").textContent = "";
+  $("filmstrip").hidden = true;
+  $("filmstrip").innerHTML = "";
+  for (const id of ["view-heatmap", "view-spectrum"]) $(id).hidden = true;
+  $("frame").dataset.view = "original";
+
+  const img = $("view-original");
+  const vid = $("view-video");
+  img.hidden = kind !== "image";
+  vid.hidden = kind !== "video";
+  if (kind === "image") {
+    img.classList.remove("is-small");
+    img.onload = () => img.classList.toggle("is-small", img.naturalWidth < 300 && img.naturalHeight < 300);
+    img.src = state.url;
+    vid.removeAttribute("src");
+  } else {
+    vid.src = state.url;
+  }
+  analyse();
 }
 
 function reset() {
   state.file = null;
-  if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
-  state.objectUrl = null;
+  if (state.url) URL.revokeObjectURL(state.url);
+  state.url = null;
   $("file").value = "";
-  $("drop-empty").hidden = false;
-  $("preview-img").hidden = true;
-  $("preview-video").hidden = true;
-  $("preview-video").removeAttribute("src");
-  $("analyze").disabled = true;
-  $("reset").hidden = true;
-  $("result").hidden = true;
-  hideError();
+  $("specimen").hidden = true;
+  $("empty").hidden = false;
+  $("view-video").removeAttribute("src");
+  $("stage").classList.remove("is-working");
+  show("idle");
 }
 
-function showError(msg) { $("error").textContent = msg; $("error").hidden = false; }
-function hideError() { $("error").hidden = true; }
-
-// ---------------------------------------------------------------- analyse
-async function analyze() {
+// ------------------------------------------------------------------ analysis
+async function analyse() {
   if (!state.file) return;
-  const btn = $("analyze");
-  btn.disabled = true;
-  btn.classList.add("is-busy");
-  hideError();
+  $("stage").classList.add("is-working");
+  $("working-name").textContent = state.file.name || "your image";
+  show("working");
+  state.started = performance.now();
+
   const form = new FormData();
-  form.append("file", state.file);
-  const url = state.mode === "image"
-    ? `/api/predict/image?gradcam=${$("gradcam").checked}`
-    : `/api/predict/video?num_frames=${$("frames").value}`;
+  form.append("file", state.file, state.file.name || "pasted.png");
+  const url = state.kind === "image"
+    ? "/api/predict/image?gradcam=true&spectrum=true"
+    : `/api/predict/video?thumbnails=true&num_frames=${$("frames").value}`;
+
+  let response;
   try {
-    const r = await fetch(url, { method: "POST", body: form });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.detail || `Request failed (${r.status})`);
-    render(data);
-  } catch (e) {
-    showError(e.message || String(e));
-  } finally {
-    btn.disabled = false;
-    btn.classList.remove("is-busy");
+    response = await fetch(url, { method: "POST", body: form });
+  } catch {
+    showProblem("Can't reach the server", "Start it with: python -m uvicorn api.main:app --port 8000, then try again.");
+    checkHealth();
+    return;
   }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 503) {
+      showProblem("No trained model on the server", "Train one first (see the README), then reload this page.");
+    } else if (response.status === 413) {
+      showProblem("This file is too large", data.detail || "Try a smaller copy.");
+    } else {
+      showProblem("This file couldn't be checked", data.detail || `The server answered with error ${response.status}.`);
+    }
+    return;
+  }
+  render(data);
 }
 
 function render(d) {
+  $("stage").classList.remove("is-working");
+  const v = VERDICT[d.label] || VERDICT.UNCERTAIN;
+  const seconds = ((performance.now() - state.started) / 1000).toFixed(1);
+
   const verdict = $("verdict");
-  verdict.textContent = d.label;
-  verdict.className = `verdict verdict--${d.label}`;
-  $("prob").textContent = (d.prob_fake * 100).toFixed(1);
-  $("confidence").textContent = `${Math.round(d.confidence * 100)}%`;
-  $("threshold").textContent = d.threshold.toFixed(2);
-  $("meter-fill").style.left = `calc(${d.prob_fake * 100}% - 2px)`;
-  $("meter-thr").style.left = `${d.threshold * 100}%`;
+  verdict.innerHTML = v.text.replace("AI-generated", AIGEN);
+  verdict.dataset.tone = v.tone;
 
-  const gc = $("gradcam-block");
-  gc.hidden = !d.gradcam;
-  if (d.gradcam) {
-    $("cmp-original").src = state.objectUrl;
-    $("cmp-gradcam").src = d.gradcam;
-  }
+  const p = pct(d.prob_fake);
+  const cut = pct(d.threshold);
+  let lede;
+  if (d.label === "FAKE") lede = `The model gives this a <strong>${p}</strong> chance of being ${AIGEN}. Scores above ${cut} count as ${AIGEN}.`;
+  else if (d.label === "REAL") lede = `The model gives this a <strong>${p}</strong> chance of being ${AIGEN}, below its ${cut} cut-off.`;
+  else lede = `A score of <strong>${p}</strong> is too close to the ${cut} cut-off to call. A larger or less compressed copy may give a clearer answer.`;
+  if (d.frames) lede += ` This is the average over ${d.frames_analyzed} frames.`;
+  $("lede").innerHTML = lede;
 
-  $("video-block").hidden = !d.frames;
-  $("result").hidden = false;
+  // scale: needle starts at the left and travels to the score
+  const result = $("result");
+  result.classList.remove("is-new");
+  $("needle").style.left = "0%";
+  const t = d.threshold * 100;
+  $("zone-real").style.width = `${t}%`;
+  $("zone-fake").style.width = `${100 - t}%`;
+  $("cut").style.left = `${t}%`;
+  $("cut-label").style.left = `${t}%`;
+  $("cut-label").textContent = `Cut-off ${cut}`;
+
+  // video extras
+  $("video-summary").hidden = !d.frames;
   if (d.frames) {
-    drawFrames(d.frames, d.threshold);
-    $("video-summary").textContent =
-      `${d.frames_analyzed} frames analysed · ${Math.round(d.fake_frame_ratio * 100)}% look fake · ` +
-      `highest frame score ${(d.max_prob_fake * 100).toFixed(1)}%`;
+    const above = d.frames.filter((f) => f.prob_fake >= d.threshold).length;
+    $("frames-line").textContent =
+      `${above} of ${d.frames_analyzed} frames score above the cut-off. Select a frame to jump to it.`;
+    state.fps = d.fps;
+    drawFilmstrip(d.frames, d.threshold);
   }
 
-  const raw = { ...d };
-  if (raw.gradcam) raw.gradcam = raw.gradcam.slice(0, 60) + "… (base64 PNG)";
+  // facts
+  const facts = [["File", d.filename || "Pasted image"]];
+  if (d.width) facts.push(["Size", `${d.width} × ${d.height} px`]);
+  if (d.frames) facts.push(["Highest frame score", pct(d.max_prob_fake)]);
+  facts.push(["Model", modelName(d.model)], ["Checked in", `${seconds} s`]);
+  $("facts").replaceChildren(...facts.flatMap(([k, val]) => {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = val;
+    return [dt, dd];
+  }));
+
+  // evidence views (images only)
+  const hasViews = Boolean(d.gradcam || d.spectrum);
+  $("views").hidden = !hasViews;
+  if (d.gradcam) $("view-heatmap").src = d.gradcam;
+  if (d.spectrum) $("view-spectrum").src = d.spectrum;
+  setView("original");
+
+  const raw = structuredClone(d);
+  for (const k of ["gradcam", "spectrum"]) if (raw[k]) raw[k] = `${raw[k].slice(0, 40)}… (image data)`;
+  if (raw.frames) raw.frames.forEach((f) => { if (f.thumbnail) f.thumbnail = "(image data)"; });
   $("raw").textContent = JSON.stringify(raw, null, 2);
-  $("result").hidden = false;
-  $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
-}
 
-function drawFrames(frames, thr) {
-  const svg = $("frame-chart");
-  const W = Math.max(300, Math.round(svg.getBoundingClientRect().width) || 600), H = 180, pad = 16;
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  const n = frames.length;
-  const bw = (W - pad * 2) / n;
-  const y = (p) => H - pad - p * (H - pad * 2);
-  let s = "";
-  frames.forEach((f, i) => {
-    const h = f.prob_fake * (H - pad * 2);
-    const color = f.prob_fake >= thr ? "var(--fake)" : "var(--real)";
-    s += `<rect x="${pad + i * bw + bw * 0.15}" y="${y(f.prob_fake)}" width="${bw * 0.7}" height="${h}" rx="2" fill="${color}" opacity=".85"><title>Frame ${f.frame}: ${(f.prob_fake * 100).toFixed(1)}%</title></rect>`;
+  show("result");
+  requestAnimationFrame(() => {
+    result.classList.add("is-new");
+    requestAnimationFrame(() => { $("needle").style.left = `${d.prob_fake * 100}%`; });
   });
-  s += `<line x1="${pad}" x2="${W - pad}" y1="${y(thr)}" y2="${y(thr)}" stroke="var(--muted)" stroke-dasharray="5 4"/>`;
-  s += `<text x="${W - pad}" y="${y(thr) - 5}" text-anchor="end" font-size="11" fill="var(--muted)">threshold</text>`;
-  svg.innerHTML = s;
+  if (window.matchMedia("(max-width: 860px)").matches) {
+    $("readout").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
-// ---------------------------------------------------------------- wiring
-document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => setMode(t.dataset.mode)));
-$("file").addEventListener("change", (e) => setFile(e.target.files[0]));
-$("analyze").addEventListener("click", analyze);
-$("reset").addEventListener("click", (e) => { e.preventDefault(); reset(); });
-$("frames").addEventListener("input", (e) => ($("frames-val").textContent = e.target.value));
+function setView(view) {
+  document.querySelectorAll("#views [role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
+  if (state.kind !== "image") return;
+  $("frame").dataset.view = view;
+  $("view-heatmap").hidden = view !== "heatmap";
+  $("view-spectrum").hidden = view !== "spectrum";
+  $("view-note").textContent = VIEW_NOTES[view];
+}
 
-const dz = $("dropzone");
-dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
-["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("is-over"); }));
-["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("is-over"); }));
-dz.addEventListener("drop", (e) => setFile(e.dataTransfer.files[0]));
+function drawFilmstrip(frames, threshold) {
+  const strip = $("filmstrip");
+  strip.replaceChildren(...frames.map((f) => {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.tone = f.prob_fake >= threshold ? "fake" : "real";
+    b.title = `Frame ${f.frame}: ${pct(f.prob_fake)} chance of AI generation`;
+    const img = document.createElement("img");
+    img.alt = `Frame ${f.frame}`;
+    if (f.thumbnail) img.src = f.thumbnail;
+    const bar = document.createElement("span");
+    bar.className = "bar-mini";
+    const fill = document.createElement("span");
+    fill.style.width = `${Math.max(2, f.prob_fake * 100)}%`;
+    bar.append(fill);
+    const label = document.createElement("span");
+    label.className = "pct";
+    label.textContent = `${Math.round(f.prob_fake * 100)}%`;
+    b.append(img, bar, label);
+    b.addEventListener("click", () => {
+      strip.querySelectorAll("button").forEach((x) => x.removeAttribute("aria-current"));
+      b.setAttribute("aria-current", "true");
+      const vid = $("view-video");
+      if (state.fps) { vid.pause(); vid.currentTime = f.frame / state.fps; }
+    });
+    li.append(b);
+    return li;
+  }));
+  strip.hidden = false;
+}
+
+// ------------------------------------------------------------------ wiring
+$("choose").addEventListener("click", (e) => { e.stopPropagation(); openPicker(); });
+$("again").addEventListener("click", () => { reset(); openPicker(); });
+$("problem-again").addEventListener("click", () => { reset(); openPicker(); });
+$("file").addEventListener("change", (e) => takeFile(e.target.files[0]));
+$("frames").addEventListener("change", () => { if (state.kind === "video") analyse(); });
+document.querySelectorAll("#views [role=tab]").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+$("views").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  const tabs = [...document.querySelectorAll("#views [role=tab]")];
+  const i = tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
+  const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+  setView(next.dataset.view);
+  next.focus();
+});
+
+const stage = $("stage");
+$("empty").addEventListener("click", openPicker);
+["dragenter", "dragover"].forEach((ev) => stage.addEventListener(ev, (e) => { e.preventDefault(); stage.classList.add("is-over"); }));
+["dragleave", "drop"].forEach((ev) => stage.addEventListener(ev, (e) => { e.preventDefault(); stage.classList.remove("is-over"); }));
+stage.addEventListener("drop", (e) => takeFile(e.dataTransfer.files[0]));
 window.addEventListener("paste", (e) => {
   const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
-  if (item) { setMode("image"); setFile(item.getAsFile()); }
+  if (item) takeFile(item.getAsFile());
 });
 
 checkHealth();
 setInterval(checkHealth, 30000);
-// Clicking the video's own controls shouldn't reopen the file picker.
-$("preview-video").addEventListener("click", (e) => e.preventDefault());

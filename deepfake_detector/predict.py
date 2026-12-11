@@ -23,7 +23,7 @@ from PIL import Image
 from . import DEFAULT_CHECKPOINT
 from .checkpoint import load_checkpoint
 from .data import IMG_EXTS, build_transforms
-from .gradcam import GradCAM, overlay_heatmap
+from .gradcam import GradCAM, overlay_heatmap, spectrum_image
 from .utils import get_device
 
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
@@ -107,6 +107,11 @@ class Predictor:
         view.thumbnail((512, 512))
         return overlay_heatmap(view, heatmap)
 
+    def spectrum(self, img: Image.Image) -> Image.Image:
+        """Fourier spectrum of the (face-cropped, if enabled) image, for display."""
+        prepared, _ = self._prepare(img)
+        return spectrum_image(prepared)
+
     # ---------------------------------------------------------------- videos
     @staticmethod
     def sample_frames(path: str | Path, num_frames: int = 16) -> list[tuple[int, Image.Image]]:
@@ -140,7 +145,10 @@ class Predictor:
             raise ValueError(f"No frames could be read from {path}")
         return frames
 
-    def predict_video(self, path: str | Path, num_frames: int = 16) -> dict:
+    def predict_video(self, path: str | Path, num_frames: int = 16,
+                      thumbnails: bool = False, thumb_size: int = 160) -> dict:
+        """Classify sampled frames and average them. With thumbnails=True each frame
+        entry also carries a small PIL image under 'thumbnail' (used by the web app)."""
         frames = self.sample_frames(path, num_frames)
         prepared = [self._prepare(im) for _, im in frames]
         probs = self._probs([im for im, _ in prepared])
@@ -153,9 +161,22 @@ class Predictor:
             "max_prob_fake": round(float(np.max(probs)), 4),
             "frames": [{"frame": idx, "prob_fake": round(float(p), 4)}
                        for (idx, _), p in zip(frames, probs)],
+            "fps": self._fps(path),
             "faces_found": int(sum(f for _, f in prepared)) if self.face_cropper else None,
         })
+        if thumbnails:
+            for entry, (_, im) in zip(res["frames"], frames):
+                thumb = im.copy()
+                thumb.thumbnail((thumb_size, thumb_size))
+                entry["thumbnail"] = thumb
         return res
+
+    @staticmethod
+    def _fps(path: str | Path) -> float | None:
+        cap = cv2.VideoCapture(str(path))
+        fps = cap.get(cv2.CAP_PROP_FPS) if cap.isOpened() else 0
+        cap.release()
+        return round(float(fps), 3) if fps and fps > 0 else None
 
 
 # ---------------------------------------------------------------------- CLI

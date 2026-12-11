@@ -2,39 +2,39 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="color-scheme" content="dark" />
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
   <header>
-    <img src="icons/icon32.png" alt="" />
-    <div>
-      <h1>Deepfake Detector</h1>
-      <div id="status" class="status"><span class="dot"></span><span id="status-text">Checking API…</span></div>
-    </div>
+    <img src="icons/icon32.png" alt="" width="24" height="24" />
+    <h1>Deepfake Detector</h1>
   </header>
 
-  <p class="hint">Right-click any image on a web page and choose <b>“Check image for deepfake”</b>, or upload one below.</p>
+  <p class="status" id="status" data-state="loading">
+    <span class="led" aria-hidden="true"></span><span id="status-text">Connecting to the server</span>
+  </p>
 
-  <label class="upload">
-    <input type="file" id="file" accept="image/*" hidden />
-    <span>Upload an image</span>
-  </label>
-
-  <section id="result" class="result" hidden>
-    <div class="row">
-      <span id="label" class="label">—</span>
-      <span id="prob" class="prob"></span>
-    </div>
-    <div id="source" class="source"></div>
+  <section class="result" id="result" hidden>
+    <p class="verdict" id="verdict"></p>
+    <p class="detail" id="detail"></p>
+    <p class="source" id="source"></p>
   </section>
 
+  <p class="hint" id="hint">Right-click any image on a page and choose <b>Check image for AI generation</b>.</p>
+
+  <label class="upload">
+    <input type="file" id="file" accept="image/*" />
+    <span>Check an image from your computer</span>
+  </label>
+
   <details>
-    <summary>Settings</summary>
-    <label class="field">API URL
-      <input id="api-url" type="url" placeholder="http://127.0.0.1:8000" />
-    </label>
-    <button id="save">Save</button>
-    <span id="saved" class="saved" hidden>Saved</span>
+    <summary>Server address</summary>
+    <form id="settings">
+      <input id="api-url" type="url" placeholder="http://127.0.0.1:8000" aria-label="Server address" />
+      <button type="submit">Save</button>
+    </form>
+    <p class="saved" id="saved" hidden>Saved</p>
   </details>
 
   <script src="popup.js"></script>

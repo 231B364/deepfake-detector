@@ -65,7 +65,7 @@ flowchart TB
 | Decision | `P(fake) ≥ threshold` → FAKE. The threshold is picked on the validation set (Youden's J) and stored in the checkpoint |
 | Uncertainty | If confidence < 60%, the verdict is **UNCERTAIN** instead of a forced guess |
 | Video | Sample *N* evenly spaced frames → classify each → average. Also reports the share of frames that look fake |
-| Explanation | Grad-CAM on the last conv layer of the spatial backbone |
+| Explanation | Grad-CAM on the last conv layer of the spatial backbone, plus the log-magnitude Fourier spectrum for display |
 
 ## Checkpoint format
 
@@ -76,8 +76,8 @@ flowchart TB
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/api/health` | — | `model_loaded`, model name, validation metrics |
-| POST | `/api/predict/image` | form field `file`; `?gradcam=true` | `label`, `prob_fake`, `confidence`, `threshold`, optional `gradcam` (PNG data URL) |
-| POST | `/api/predict/video` | form field `file`; `?num_frames=16` | the same fields plus `frames[]`, `fake_frame_ratio`, `max_prob_fake` |
+| POST | `/api/predict/image` | form field `file`; `?gradcam=true`, `?spectrum=true` | `label`, `prob_fake`, `confidence`, `threshold`, optional `gradcam` and `spectrum` (PNG data URLs) |
+| POST | `/api/predict/video` | form field `file`; `?num_frames=16`, `?thumbnails=true` | the same fields plus `frames[]` (with optional JPEG `thumbnail`), `fps`, `fake_frame_ratio`, `max_prob_fake` |
 | POST | `/api/reload` | — | Reloads the checkpoint after retraining |
 | GET | `/docs` | — | Interactive Swagger UI |
 

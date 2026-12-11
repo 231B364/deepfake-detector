@@ -7,7 +7,7 @@ const MENU_ID = "dfd-check-image";
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
     id: MENU_ID,
-    title: "Check image for deepfake / AI generation",
+    title: "Check image for AI generation",
     contexts: ["image"],
   });
 });
@@ -52,7 +52,7 @@ async function analyzeBlob(blob, filename = "image") {
   try {
     r = await fetch(`${api}/api/predict/image`, { method: "POST", body: form });
   } catch (e) {
-    throw new Error(`Cannot reach the API at ${api}. Is the server running?`);
+    throw new Error(`Can't reach the server at ${api}. Start it, then try again.`);
   }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || `API error ${r.status}`);
@@ -63,48 +63,66 @@ async function analyzeBlob(blob, filename = "image") {
 function renderCard(payload) {
   const ID = "__dfd_result_card__";
   const esc = (v) => String(v).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  if (payload.fontUrl && !window.__dfdFont) {
+    try {
+      const face = new FontFace("DFD Archivo", `url(${payload.fontUrl})`, { weight: "100 900", stretch: "62% 125%" });
+      document.fonts.add(face);
+      face.load().catch(() => {});
+      window.__dfdFont = true;
+    } catch (_) { /* system font fallback */ }
+  }
   let card = document.getElementById(ID);
   if (!card) {
     card = document.createElement("div");
     card.id = ID;
+    card.setAttribute("role", "status");
     card.style.cssText = [
       "position:fixed", "top:16px", "right:16px", "z-index:2147483647", "width:300px",
-      "font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif", "color:#1b1e2b",
-      "background:#fff", "border:1px solid #e3e5ee", "border-radius:14px",
-      "box-shadow:0 10px 30px rgba(0,0,0,.18)", "padding:14px 16px",
+      "box-sizing:border-box", "padding:16px 18px 14px",
+      "font:13.5px/1.5 'DFD Archivo',system-ui,-apple-system,'Segoe UI',sans-serif",
+      "font-variant-numeric:tabular-nums", "color:#e4e8ef", "text-align:left",
+      "background:#151a23", "border:1px solid #2c3546", "border-radius:8px",
+      "box-shadow:0 18px 40px rgba(5,8,14,.55)",
     ].join(";");
     document.documentElement.appendChild(card);
   }
-  const colors = { REAL: "#12a150", FAKE: "#dc3545", UNCERTAIN: "#d98a00" };
-  const close = '<button id="__dfd_close__" style="position:absolute;top:8px;right:10px;border:0;background:none;font-size:18px;cursor:pointer;color:#6b7085">×</button>';
-  card.style.position = "fixed";
+  const tones = { REAL: ["Likely real", "#5ed3a5"], FAKE: ["Likely AI-generated", "#ff7a93"], UNCERTAIN: ["Can't tell", "#efc15a"] };
+  const head = '<div style="display:flex;justify-content:space-between;align-items:center;color:#8b95a7;font-size:12px">' +
+    '<span>Deepfake Detector</span>' +
+    '<button id="__dfd_close__" aria-label="Close" style="all:unset;cursor:pointer;color:#8b95a7;font-size:18px;line-height:1;padding:0 2px">×</button></div>';
   if (payload.state === "loading") {
-    card.innerHTML = `${close}<b>Deepfake Detector</b><div style="margin-top:6px;color:#6b7085">Analysing image…</div>`;
+    card.innerHTML = `${head}<div style="margin-top:8px">Checking this image…</div>`;
   } else if (payload.state === "error") {
-    card.innerHTML = `${close}<b>Deepfake Detector</b><div style="margin-top:6px;color:#dc3545">${esc(payload.message)}</div>`;
+    card.innerHTML = `${head}<div style="margin-top:8px;color:#ff7a93;font-weight:650">That image couldn't be checked</div>` +
+      `<div style="margin-top:4px;color:#8b95a7">${esc(payload.message)}</div>`;
   } else {
     const d = payload.result;
-    const c = colors[d.label] || "#1b1e2b";
-    const pct = (d.prob_fake * 100).toFixed(1);
-    card.innerHTML = `${close}
-      <div style="font-size:12px;color:#6b7085">Deepfake Detector</div>
-      <div style="font-size:22px;font-weight:800;letter-spacing:.05em;color:${c};margin:4px 0">${esc(d.label)}</div>
-      <div>Probability fake: <b>${pct}%</b> · confidence ${Math.round(d.confidence * 100)}%</div>
-      <div style="position:relative;height:8px;border-radius:99px;margin:10px 0 4px;background:linear-gradient(90deg,#d6f2e2,#f1f2f6 50%,#f9d7db)">
-        <div style="position:absolute;top:-3px;left:calc(${pct}% - 2px);width:4px;height:14px;background:#1b1e2b;border-radius:2px"></div>
+    const [word, color] = tones[d.label] || tones.UNCERTAIN;
+    const p = Math.max(0, Math.min(100, d.prob_fake * 100));
+    const t = Math.max(0, Math.min(100, d.threshold * 100));
+    card.innerHTML = `${head}
+      <div style="margin-top:8px;font-size:24px;line-height:1.05;font-weight:820;font-stretch:116%;letter-spacing:-.02em;color:${color}">${esc(word)}</div>
+      <div style="margin-top:6px">${p.toFixed(1)}% chance of being AI-generated.</div>
+      <div style="position:relative;height:10px;margin:14px 0 6px">
+        <span style="position:absolute;top:3px;left:0;width:${t}%;height:4px;background:rgba(94,211,165,.4);border-radius:2px 0 0 2px"></span>
+        <span style="position:absolute;top:3px;right:0;width:${100 - t}%;height:4px;background:rgba(255,122,147,.4);border-radius:0 2px 2px 0"></span>
+        <span style="position:absolute;top:-3px;bottom:-3px;left:${t}%;width:1px;background:#8b95a7"></span>
+        <span style="position:absolute;top:-5px;left:calc(${p}% - 2px);width:4px;height:20px;border-radius:2px;background:#e4e8ef;box-shadow:0 0 0 3px #151a23"></span>
       </div>
-      <div style="font-size:11px;color:#6b7085">Model: ${esc(d.model)} · this is an estimate, not proof</div>`;
+      <div style="display:flex;justify-content:space-between;color:#8b95a7;font-size:11.5px"><span>Real</span><span>AI-generated</span></div>
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid #1f2632;color:#8b95a7;font-size:11.5px">A probability, not proof.</div>`;
   }
   card.querySelector("#__dfd_close__").onclick = () => card.remove();
+  clearTimeout(window.__dfdTimer);
   if (payload.state !== "loading") {
-    clearTimeout(window.__dfdTimer);
     window.__dfdTimer = setTimeout(() => card && card.remove(), 15000);
   }
 }
 
 async function showCard(tabId, payload) {
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, func: renderCard, args: [payload] });
+    const fontUrl = chrome.runtime.getURL("fonts/archivo-variable.woff2");
+    await chrome.scripting.executeScript({ target: { tabId }, func: renderCard, args: [{ ...payload, fontUrl }] });
   } catch (_) {
     // Some pages (chrome://, the Web Store) can't be scripted: results are still in the popup.
   }

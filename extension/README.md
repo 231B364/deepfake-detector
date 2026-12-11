@@ -15,7 +15,7 @@ Right-click any image on any website and see whether it looks AI-generated. The 
 
 ## Use
 
-- **Right-click an image → "Check image for deepfake / AI generation".** A result card appears in the top-right corner of the page and disappears after 15 seconds.
+- **Right-click an image → "Check image for AI generation".** A result card appears in the top-right corner of the page and disappears after 15 seconds.
 - **Click the toolbar icon** to see the API status and the last result, upload an image from your computer, or change the **API URL** under *Settings* (e.g. `https://your-app.onrender.com` after deployment).
 
 ## How it works

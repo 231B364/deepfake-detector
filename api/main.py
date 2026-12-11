@@ -77,10 +77,11 @@ def _read_limited(upload: UploadFile, max_mb: int) -> bytes:
     return data
 
 
-def _to_data_url(img: Image.Image) -> str:
+def _to_data_url(img: Image.Image, fmt: str = "PNG") -> str:
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    img.convert("RGB").save(buf, format=fmt, **({"quality": 82} if fmt == "JPEG" else {}))
+    mime = "image/jpeg" if fmt == "JPEG" else "image/png"
+    return f"data:{mime};base64," + base64.b64encode(buf.getvalue()).decode()
 
 
 # --------------------------------------------------------------------------- routes
@@ -113,6 +114,7 @@ def reload_model():
 def predict_image(
     file: UploadFile = File(..., description="JPG / PNG / WEBP / BMP image"),
     gradcam: bool = Query(False, description="Also return a Grad-CAM heatmap (slower)"),
+    spectrum: bool = Query(False, description="Also return the image's Fourier spectrum"),
 ):
     predictor = get_predictor()
     data = _read_limited(file, MAX_IMAGE_MB)
@@ -125,6 +127,8 @@ def predict_image(
         result = predictor.predict_image(img)
         if gradcam:
             result["gradcam"] = _to_data_url(predictor.gradcam(img))
+        if spectrum:
+            result["spectrum"] = _to_data_url(predictor.spectrum(img))
     result.update({"filename": file.filename, "width": img.width, "height": img.height,
                    "model": predictor.ckpt["model_name"]})
     return result
@@ -134,6 +138,7 @@ def predict_image(
 def predict_video(
     file: UploadFile = File(..., description="MP4 / AVI / MOV / MKV / WEBM video"),
     num_frames: int = Query(16, ge=1, le=64, description="Frames to sample"),
+    thumbnails: bool = Query(False, description="Include a small JPEG of every sampled frame"),
 ):
     predictor = get_predictor()
     suffix = Path(file.filename or "video.mp4").suffix.lower() or ".mp4"
@@ -145,7 +150,10 @@ def predict_video(
         tmp.write(data)
         tmp.close()
         with _lock:
-            result = predictor.predict_video(tmp.name, num_frames)
+            result = predictor.predict_video(tmp.name, num_frames, thumbnails=thumbnails)
+        for entry in result["frames"]:
+            if "thumbnail" in entry:
+                entry["thumbnail"] = _to_data_url(entry["thumbnail"], fmt="JPEG")
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc)) from exc
     finally:
